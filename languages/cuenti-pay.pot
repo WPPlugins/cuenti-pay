@@ -1,0 +1,7 @@
+# Cuenti Pay translation template.
+# This file is distributed under the same license as the Cuenti Pay plugin.
+msgid ""
+msgstr ""
+"Project-Id-Version: Cuenti Pay 1.0.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"X-Domain: cuenti-pay\n"
