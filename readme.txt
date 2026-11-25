@@ -6,7 +6,7 @@ Tested up to: 7.1
 Requires PHP: 7.4
 WC requires at least: 8.0
 WC tested up to: 11.3
-Stable tag: 1.3.2
+Stable tag: 1.3.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -104,6 +104,9 @@ Payments are processed by the merchant's own gateway (Wompi or Yappy) under that
 
 == Changelog ==
 
+= 1.3.3 =
+* Fix: on a new store, connecting with Cuenti now leaves Cuenti Pay enabled at checkout (before, it appeared only after pressing «Save changes» once). A merchant who turned it off keeps it off.
+
 = 1.3.2 =
 * Admin notices appear only on the Plugins screen and the WooCommerce settings, never on the dashboard.
 
@@ -133,6 +136,9 @@ Payments are processed by the merchant's own gateway (Wompi or Yappy) under that
 * First version: one-button connection, payment link when the order is placed, signed webhook and a status check every 5 minutes.
 
 == Upgrade Notice ==
+
+= 1.3.3 =
+Cuenti Pay appears at checkout right after connecting a new store.
 
 = 1.3.2 =
 No functional change: admin notices limited to the plugin screens.

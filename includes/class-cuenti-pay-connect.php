@@ -226,12 +226,7 @@ final class Cuenti_Pay_Connect {
 		if ( null === $description ) {
 			return;
 		}
-		$settings = get_option( self::SETTINGS_OPTION, array() );
-		if ( ! is_array( $settings ) ) {
-			$settings = array();
-		}
-		$settings['description'] = $description;
-		update_option( self::SETTINGS_OPTION, $settings );
+		update_option( self::SETTINGS_OPTION, Cuenti_Pay_Description::with_description( get_option( self::SETTINGS_OPTION, array() ), $description ) );
 	}
 
 	/** «Desconectar»: 200 or 401 forget the connection, anything else keeps it. */

@@ -124,4 +124,24 @@ final class Cuenti_Pay_Description {
 		$count = preg_match_all( '/./us', $text );
 		return false === $count ? PHP_INT_MAX : $count;
 	}
+
+	/**
+	 * The gateway settings with the new description. A fresh install has never saved the settings, so `enabled` is missing and
+	 * WooCommerce would read it as 'no' (its defaults apply only when the option is not an array): the form default 'yes' is kept.
+	 * A merchant's own `enabled` value is never changed.
+	 *
+	 * @param mixed  $settings    The stored option (anything).
+	 * @param string $description The description to store.
+	 * @return array
+	 */
+	public static function with_description( $settings, $description ) {
+		if ( ! is_array( $settings ) ) {
+			$settings = array();
+		}
+		$settings['description'] = $description;
+		if ( ! isset( $settings['enabled'] ) ) {
+			$settings['enabled'] = 'yes';
+		}
+		return $settings;
+	}
 }

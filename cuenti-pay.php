@@ -3,7 +3,7 @@
  * Plugin Name:          Cuenti Pay
  * Plugin URI:           https://app-paylite.cuenti.co
  * Description:          Accept WooCommerce orders with a Cuenti Pay payment link. One-click connection.
- * Version:              1.3.2
+ * Version:              1.3.3
  * Author:               Cuenti
  * Author URI:           https://cuenti.co
  * License:              GPLv2 or later
@@ -23,7 +23,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'CUENTI_PAY_VERSION', '1.3.2' );
+define( 'CUENTI_PAY_VERSION', '1.3.3' );
 define( 'CUENTI_PAY_FILE', __FILE__ );
 define( 'CUENTI_PAY_DIR', plugin_dir_path( __FILE__ ) );
 define( 'CUENTI_PAY_URL', plugin_dir_url( __FILE__ ) );
