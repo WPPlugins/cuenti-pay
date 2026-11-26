@@ -1,8 +1,9 @@
 <?php
 /**
- * 1.3.5 (owner 2026-11-26): the payment methods the order can end with. The checkout shows ONE method («Cuenti Pay»); the ERP maps every
- * WooCommerce payment method to its bank, so the methods that can pay a link also exist as their own WooCommerce payment methods (never
- * offered at checkout) and a paid order moves to the one that paid it. Pure: no WordPress calls.
+ * 1.3.5 (owner 2026-11-26): the payment methods the order can end with. The ERP maps every WooCommerce payment method to its bank, so the
+ * methods that can pay a link also exist as their own WooCommerce payment methods and a paid order moves to the one that paid it.
+ * 1.3.6 (`woocommerce-separate-methods`): Yappy and Tarjeta are also offered at checkout when the connection offers them (CHECKOUT_CODES);
+ * the general «Cuenti Pay» is hidden then unless the merchant shows it again. Pure: no WordPress calls.
  *
  * @package CuentiPay
  */
@@ -24,6 +25,24 @@ final class Cuenti_Pay_Methods {
 	);
 
 	const TITLE_PREFIX = 'Cuenti Pay · ';
+
+	/**
+	 * 1.3.6 (`woocommerce-separate-methods` S1): the methods offered at checkout as their own entry, in checkout order. Clave is not one:
+	 * it is offered inside the same channel as the card (Wompi Panamá), so «Cuenti Pay · Tarjeta» opens both.
+	 */
+	const CHECKOUT_CODES = array( 'YAPPY', 'CARD' );
+
+	/**
+	 * A connection saved before 1.3.6 kept only the labels of its methods: these known labels (as Cuenti sends them) give back their
+	 * codes. Any other label gives nothing; the store gets the codes when it connects again.
+	 */
+	const LEGACY_LABELS = array(
+		'Yappy'   => 'YAPPY',
+		'Tarjeta' => 'CARD',
+		'Clave'   => 'CLAVE',
+	);
+
+	const MAX_CODES = 20;
 
 	/** Every id of this plugin, the checkout one first. */
 	public static function all_ids() {
@@ -52,6 +71,113 @@ final class Cuenti_Pay_Methods {
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * The codes of the exchange answer's `payment_methods` (`[{code, label}]`): valid codes only (`^[A-Z0-9_]{2,32}$`, the API's own
+	 * rule), de-duplicated, in Cuenti's order. Anything else = no codes.
+	 *
+	 * @param mixed $value
+	 * @return string[]
+	 */
+	public static function parse_codes( $value ) {
+		if ( ! is_array( $value ) ) {
+			return array();
+		}
+		$codes = array();
+		foreach ( $value as $entry ) {
+			if ( ! is_array( $entry ) || ! isset( $entry['code'] ) || ! is_string( $entry['code'] ) || ! preg_match( '/^[A-Z0-9_]{2,32}$/', $entry['code'] ) ) {
+				continue;
+			}
+			if ( ! in_array( $entry['code'], $codes, true ) ) {
+				$codes[] = $entry['code'];
+			}
+			if ( count( $codes ) >= self::MAX_CODES ) {
+				break;
+			}
+		}
+		return $codes;
+	}
+
+	/**
+	 * The method codes of a stored connection: its `method_codes` (1.3.6+), else derived from its labels (LEGACY_LABELS). Not connected
+	 * or nothing known = none.
+	 *
+	 * @param array|null $connection
+	 * @return string[]
+	 */
+	public static function codes_of( $connection ) {
+		if ( ! is_array( $connection ) ) {
+			return array();
+		}
+		if ( isset( $connection['method_codes'] ) && is_array( $connection['method_codes'] ) ) {
+			return array_values( array_filter( $connection['method_codes'], 'is_string' ) );
+		}
+		$codes = array();
+		$labels = isset( $connection['payment_methods'] ) && is_array( $connection['payment_methods'] ) ? $connection['payment_methods'] : array();
+		foreach ( $labels as $label ) {
+			if ( is_string( $label ) && isset( self::LEGACY_LABELS[ $label ] ) && ! in_array( self::LEGACY_LABELS[ $label ], $codes, true ) ) {
+				$codes[] = self::LEGACY_LABELS[ $label ];
+			}
+		}
+		return $codes;
+	}
+
+	/**
+	 * The separate checkout methods (ids) a connection with these codes offers, in checkout order.
+	 *
+	 * @param string[] $codes
+	 * @return string[]
+	 */
+	public static function separate_ids( array $codes ) {
+		$ids = array();
+		foreach ( self::CHECKOUT_CODES as $code ) {
+			if ( in_array( $code, $codes, true ) ) {
+				$ids[] = self::OWN[ $code ]['id'];
+			}
+		}
+		return $ids;
+	}
+
+	/** The `method` a separate checkout method sends with the link (YAPPY / CARD), or null (general method, Clave, unknown id). */
+	public static function checkout_code( $id ) {
+		foreach ( self::CHECKOUT_CODES as $code ) {
+			if ( self::OWN[ $code ]['id'] === $id ) {
+				return $code;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * What the customer reads under a separate checkout method: «Paga con Yappy.», «Paga con Tarjeta o Clave.» (Clave when the connection
+	 * offers it: it is paid inside the card channel). Null for any other id.
+	 *
+	 * @param string   $id
+	 * @param string[] $codes The connection's method codes.
+	 * @return string|null
+	 */
+	public static function checkout_description( $id, array $codes ) {
+		$code = self::checkout_code( $id );
+		if ( null === $code ) {
+			return null;
+		}
+		$labels = array( self::OWN[ $code ]['label'] );
+		if ( 'CARD' === $code && in_array( 'CLAVE', $codes, true ) ) {
+			$labels[] = self::OWN['CLAVE']['label'];
+		}
+		return Cuenti_Pay_Description::for_methods( $labels );
+	}
+
+	/**
+	 * S3: the general «Cuenti Pay» (every method) is offered when no separate method is, or when the merchant turned on «Mostrar también
+	 * Cuenti Pay con todos los medios» (`show_all` = 'yes'; default no).
+	 *
+	 * @param string[]    $codes    The connection's method codes.
+	 * @param string|null $show_all The setting value.
+	 */
+	public static function show_general( array $codes, $show_all ) {
+		return 'yes' === $show_all || 0 === count( self::separate_ids( $codes ) );
 	}
 
 	/**

@@ -226,7 +226,8 @@ final class Cuenti_Pay_Payload {
 	 * The order currency is only checked here (COP/USD): the connection fixes the link currency.
 	 *
 	 * @param array $order   id, number, total, currency, store_name, return_url, billing{first_name,last_name,email,phone,country}.
-	 * @param array $options expiry_minutes, include_payer (default true), include_store_name (default true), include_return_url (default true).
+	 * @param array $options expiry_minutes, include_payer (default true), include_store_name (default true), include_return_url (default true),
+	 *                       method (1.3.6: YAPPY / CARD of a separate checkout method; null = every method of the connection).
 	 * @return array|null
 	 */
 	public static function build( array $order, array $options ) {
@@ -248,6 +249,9 @@ final class Cuenti_Pay_Payload {
 		$with_return = ! isset( $options['include_return_url'] ) || $options['include_return_url'];
 		if ( $with_return && '' !== $return_url && strlen( $return_url ) <= self::RETURN_URL_MAX && preg_match( '~^https?://~i', $return_url ) ) {
 			$body['return_url'] = $return_url;
+		}
+		if ( isset( $options['method'] ) && is_string( $options['method'] ) && '' !== $options['method'] ) {
+			$body['method'] = $options['method']; // The link offers only the channels with this method (API `woocommerce-separate-methods` S2).
 		}
 		if ( ! isset( $options['include_payer'] ) || $options['include_payer'] ) {
 			$payer = self::payer( isset( $order['billing'] ) && is_array( $order['billing'] ) ? $order['billing'] : array() );

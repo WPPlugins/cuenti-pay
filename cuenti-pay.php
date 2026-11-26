@@ -3,7 +3,7 @@
  * Plugin Name:          Cuenti Pay
  * Plugin URI:           https://app-paylite.cuenti.co
  * Description:          Accept WooCommerce orders with a Cuenti Pay payment link. One-click connection.
- * Version:              1.3.5
+ * Version:              1.3.6
  * Author:               Cuenti
  * Author URI:           https://cuenti.co
  * License:              GPLv2 or later
@@ -23,7 +23,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'CUENTI_PAY_VERSION', '1.3.5' );
+define( 'CUENTI_PAY_VERSION', '1.3.6' );
 define( 'CUENTI_PAY_FILE', __FILE__ );
 define( 'CUENTI_PAY_DIR', plugin_dir_path( __FILE__ ) );
 define( 'CUENTI_PAY_URL', plugin_dir_url( __FILE__ ) );
@@ -85,7 +85,7 @@ add_action(
 			'woocommerce_payment_gateways',
 			function ( $gateways ) {
 				$gateways[] = 'Cuenti_Pay_Gateway';
-				// 1.3.5: the methods a paid order can end with, never offered at checkout (Cuenti_Pay_Methods).
+				// 1.3.5: the methods a paid order can end with; 1.3.6: Yappy and Tarjeta also at checkout when the connection offers them.
 				$gateways[] = 'Cuenti_Pay_Gateway_Yappy';
 				$gateways[] = 'Cuenti_Pay_Gateway_Card';
 				$gateways[] = 'Cuenti_Pay_Gateway_Clave';
@@ -105,7 +105,9 @@ add_action(
 					return;
 				}
 				require_once CUENTI_PAY_DIR . 'includes/class-cuenti-pay-blocks.php';
-				$registry->register( new Cuenti_Pay_Blocks() );
+				foreach ( Cuenti_Pay_Blocks::ids() as $id ) { // 1.3.6: one per checkout method (S5).
+					$registry->register( new Cuenti_Pay_Blocks( $id ) );
+				}
 			}
 		);
 

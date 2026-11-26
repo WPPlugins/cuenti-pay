@@ -61,6 +61,13 @@ class Cuenti_Pay_Gateway extends WC_Payment_Gateway {
 					'step' => '1',
 				),
 			),
+			'show_all'       => array(
+				'title'       => __( 'Cuenti Pay con todos los medios', 'cuenti-pay' ),
+				'type'        => 'checkbox',
+				'label'       => __( 'Mostrar también Cuenti Pay con todos los medios', 'cuenti-pay' ),
+				'description' => __( 'Si tu conexión tiene Yappy o tarjeta, el pago muestra «Cuenti Pay · Yappy» y «Cuenti Pay · Tarjeta» por separado y oculta «Cuenti Pay». Activa esta opción para mostrarlo también.', 'cuenti-pay' ),
+				'default'     => 'no',
+			),
 			'debug'          => array(
 				'title'       => __( 'Registro de depuración', 'cuenti-pay' ),
 				'type'        => 'checkbox',
@@ -76,12 +83,46 @@ class Cuenti_Pay_Gateway extends WC_Payment_Gateway {
 		return (string) Cuenti_Pay_Payload::expiry_minutes( $value );
 	}
 
-	/** Connected, the store currency is the connected one (COP or USD), and the total fits the per-link limit (H1.4). */
+	/**
+	 * Connected, the store currency is the connected one (COP or USD), and the total fits the per-link limit (H1.4). 1.3.6 (S3): hidden
+	 * when a separate method («Cuenti Pay · Yappy» / «· Tarjeta») is offered, unless «Mostrar también Cuenti Pay con todos los medios».
+	 */
 	public function is_available() {
 		if ( ! parent::is_available() || null !== self::unavailable_reason() ) {
 			return false;
 		}
+		if ( ! Cuenti_Pay_Methods::show_general( Cuenti_Pay_Methods::codes_of( Cuenti_Pay_Connection::get() ), $this->get_option( 'show_all', 'no' ) ) ) {
+			return false;
+		}
 		return Cuenti_Pay_Payload::within_limit( $this->get_order_total(), self::max_amount_per_link() );
+	}
+
+	/** The saved settings of «Cuenti Pay» (an empty array before the first save). */
+	public static function main_settings() {
+		$settings = get_option( 'woocommerce_' . CUENTI_PAY_GATEWAY_ID . '_settings', array() );
+		return is_array( $settings ) ? $settings : array();
+	}
+
+	/** «Activar» of «Cuenti Pay» (default yes): it also turns the separate methods on and off. */
+	public static function main_enabled() {
+		$settings = self::main_settings();
+		return ! isset( $settings['enabled'] ) || 'yes' === $settings['enabled'];
+	}
+
+	/**
+	 * 1.3.6 (S1): whether a separate checkout method (`cuenti_pay_yappy`, `cuenti_pay_card`) can be offered, cart total aside: «Cuenti
+	 * Pay» is on, connected in the store currency, and the connection offers that method.
+	 */
+	public static function separate_offered( $id ) {
+		return self::main_enabled() && null === self::unavailable_reason()
+			&& in_array( $id, Cuenti_Pay_Methods::separate_ids( Cuenti_Pay_Methods::codes_of( Cuenti_Pay_Connection::get() ) ), true );
+	}
+
+	/** 1.3.6 (S3): whether the general «Cuenti Pay» can be offered, cart total aside (the blocks integration). */
+	public static function general_offered() {
+		$settings = self::main_settings();
+		return self::main_enabled() && null === self::unavailable_reason()
+			&& Cuenti_Pay_Methods::show_general( Cuenti_Pay_Methods::codes_of( Cuenti_Pay_Connection::get() ), isset( $settings['show_all'] ) ? $settings['show_all'] : 'no' );
 	}
 
 	/** The connection's `limits.max_amount_per_link` (decimal string) or null when unknown. */
@@ -106,12 +147,25 @@ class Cuenti_Pay_Gateway extends WC_Payment_Gateway {
 	}
 
 	public function process_payment( $order_id ) {
+		return self::pay( $order_id, null );
+	}
+
+	/**
+	 * The checkout payment of every Cuenti Pay method: creates (or reuses) the order's link and sends the customer to it. 1.3.6: a separate
+	 * method passes its code (YAPPY / CARD) so the link offers only the channels with it (S2); null = every method of the connection.
+	 *
+	 * @param int         $order_id
+	 * @param string|null $method
+	 * @return array
+	 */
+	public static function pay( $order_id, $method ) {
 		$order = wc_get_order( $order_id );
 		if ( ! $order instanceof WC_Order || null !== self::unavailable_reason() || $order->get_currency() !== Cuenti_Pay_Connection::currency() ) {
 			wc_add_notice( __( 'No pudimos crear el link de pago. Intenta de nuevo en un momento.', 'cuenti-pay' ), 'error' );
 			return array( 'result' => 'failure' );
 		}
-		$result = Cuenti_Pay_Orders::start_payment( $order, $this->get_option( 'expiry_minutes', '60' ) );
+		$settings = self::main_settings();
+		$result   = Cuenti_Pay_Orders::start_payment( $order, isset( $settings['expiry_minutes'] ) ? $settings['expiry_minutes'] : '60', $method );
 		if ( empty( $result['ok'] ) ) {
 			wc_add_notice( __( 'No pudimos crear el link de pago. Intenta de nuevo en un momento.', 'cuenti-pay' ), 'error' );
 			return array( 'result' => 'failure' );

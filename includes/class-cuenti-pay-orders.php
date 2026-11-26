@@ -35,6 +35,7 @@ final class Cuenti_Pay_Orders {
 	const META_FOREIGN_NOTE = '_cuenti_pay_other_connection_note'; // The link already noted as "created by another connection".
 	const META_METHOD       = '_cuenti_pay_method';       // 1.3.4: code of the method that paid (YAPPY, CARD, CLAVE…), for the ERP.
 	const META_METHOD_LABEL = '_cuenti_pay_method_label'; // 1.3.4: its label (Yappy, Tarjeta, Clave…).
+	const META_LINK_METHOD  = '_cuenti_pay_link_method';  // 1.3.6: the method the current link was limited to (YAPPY / CARD; '' = all).
 	const THANKYOU_INTERVAL = 10;
 
 	/** Store refusals the merchant should see on the order (code only): limits, hourly cap, connection paused. */
@@ -54,10 +55,12 @@ final class Cuenti_Pay_Orders {
 	/**
 	 * Creates (or reuses) the payment link of an order.
 	 *
+	 * @param string|null $method 1.3.6: the method a separate checkout method limits the link to (YAPPY / CARD); null = every method.
 	 * @return array{ok: bool, url?: string, settled?: bool} `settled` = a previous link was already paid: no new link,
 	 *               the customer goes to the order-received page.
 	 */
-	public static function start_payment( WC_Order $order, $expiry_minutes ) {
+	public static function start_payment( WC_Order $order, $expiry_minutes, $method = null ) {
+		$method     = is_string( $method ) && '' !== $method ? $method : null;
 		$connection = Cuenti_Pay_Connection::get();
 		if ( null === $connection ) {
 			return array( 'ok' => false );
@@ -68,7 +71,7 @@ final class Cuenti_Pay_Orders {
 
 		$previous = (string) $order->get_meta( self::META_LINK_ID );
 		if ( '' !== $previous ) {
-			$prepared = self::prepare_previous( $order, $connection, $previous, (string) $amount, $currency );
+			$prepared = self::prepare_previous( $order, $connection, $previous, (string) $amount, $currency, (string) $method );
 			if ( 'reuse' === $prepared['step'] ) {
 				Cuenti_Pay_Logger::debug( sprintf( 'Order %d reuses link %s', $order->get_id(), $previous ) );
 				return array( 'ok' => true, 'url' => $prepared['url'] );
@@ -111,7 +114,7 @@ final class Cuenti_Pay_Orders {
 			),
 		);
 		// Currency, channels and branch are fixed by the connection on Cuenti's side (design §6.2).
-		$options = array( 'expiry_minutes' => $expiry_minutes );
+		$options = array( 'expiry_minutes' => $expiry_minutes, 'method' => $method );
 
 		$code = null;
 		for ( $try = 0; $try < 5; $try++ ) {
@@ -137,6 +140,7 @@ final class Cuenti_Pay_Orders {
 				$order->update_meta_data( self::META_CREATED_AT, gmdate( 'c' ) );
 				$order->update_meta_data( self::META_ATTEMPT, $attempt );
 				$order->update_meta_data( self::META_CONNECTION, $connection['connection_id'] );
+				$order->update_meta_data( self::META_LINK_METHOD, (string) $method );
 				/* translators: %s: payment link id. */
 				$order->add_order_note( sprintf( __( 'Link de pago de Cuenti Pay creado (%s).', 'cuenti-pay' ), $link['id'] ) );
 				$order->save();
@@ -175,14 +179,16 @@ final class Cuenti_Pay_Orders {
 	 *
 	 * @return array{step: string, url?: string} 'reuse' (+ url) | 'settle' | 'create' | 'other_connection' | 'unknown'.
 	 */
-	private static function prepare_previous( WC_Order $order, array $connection, $link_id, $amount, $currency ) {
+	private static function prepare_previous( WC_Order $order, array $connection, $link_id, $amount, $currency, $method ) {
 		// S6: a 404 means "create" only when the CURRENT connection created the link (meta written with the link).
 		$same = Cuenti_Pay_Status::connection_matches( (string) $order->get_meta( self::META_CONNECTION ), (string) $connection['connection_id'] );
 		$read = Cuenti_Pay_Api::get_link( $connection, $link_id );
 		$step = Cuenti_Pay_Status::previous_link_step( $read['status'], $read['body'], $link_id, $amount, $currency, $same );
 		if ( 'reuse' === $step ) {
 			$url = (string) $order->get_meta( self::META_LINK_URL ); // The read carries no URL: the one stored at creation.
-			if ( self::is_payer_url( $url ) ) {
+			// 1.3.6: the customer went back and chose another method (Yappy → Tarjeta): the link of the other method is replaced.
+			$same_method = (string) $order->get_meta( self::META_LINK_METHOD ) === $method;
+			if ( $same_method && self::is_payer_url( $url ) ) {
 				return array( 'step' => 'reuse', 'url' => $url );
 			}
 			$step = 'cancel';

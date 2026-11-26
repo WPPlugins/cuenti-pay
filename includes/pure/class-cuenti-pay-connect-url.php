@@ -153,6 +153,8 @@ final class Cuenti_Pay_Connect_Url {
 			),
 			// S26: labels of the chosen channels' methods; an older Cuenti without the field = none (neutral description).
 			'payment_methods'     => Cuenti_Pay_Description::parse_methods( isset( $body['payment_methods'] ) ? $body['payment_methods'] : null ),
+			// 1.3.6: their codes (YAPPY, CARD…), which decide the separate checkout methods (Cuenti_Pay_Methods::separate_ids).
+			'method_codes'        => Cuenti_Pay_Methods::parse_codes( isset( $body['payment_methods'] ) ? $body['payment_methods'] : null ),
 			'connected_at'        => (int) $now,
 		);
 	}
