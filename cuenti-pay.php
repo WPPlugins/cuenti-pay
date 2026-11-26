@@ -3,7 +3,7 @@
  * Plugin Name:          Cuenti Pay
  * Plugin URI:           https://app-paylite.cuenti.co
  * Description:          Accept WooCommerce orders with a Cuenti Pay payment link. One-click connection.
- * Version:              1.3.3
+ * Version:              1.3.5
  * Author:               Cuenti
  * Author URI:           https://cuenti.co
  * License:              GPLv2 or later
@@ -23,7 +23,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'CUENTI_PAY_VERSION', '1.3.3' );
+define( 'CUENTI_PAY_VERSION', '1.3.5' );
 define( 'CUENTI_PAY_FILE', __FILE__ );
 define( 'CUENTI_PAY_DIR', plugin_dir_path( __FILE__ ) );
 define( 'CUENTI_PAY_URL', plugin_dir_url( __FILE__ ) );
@@ -37,6 +37,7 @@ require_once CUENTI_PAY_DIR . 'includes/pure/class-cuenti-pay-connect-url.php';
 require_once CUENTI_PAY_DIR . 'includes/pure/class-cuenti-pay-pkce.php';
 require_once CUENTI_PAY_DIR . 'includes/pure/class-cuenti-pay-crypto.php';
 require_once CUENTI_PAY_DIR . 'includes/pure/class-cuenti-pay-description.php';
+require_once CUENTI_PAY_DIR . 'includes/pure/class-cuenti-pay-methods.php';
 require_once CUENTI_PAY_DIR . 'includes/class-cuenti-pay-connection.php';
 require_once CUENTI_PAY_DIR . 'includes/class-cuenti-pay-logger.php';
 require_once CUENTI_PAY_DIR . 'includes/class-cuenti-pay-api.php';
@@ -78,11 +79,16 @@ add_action(
 		}
 
 		require_once CUENTI_PAY_DIR . 'includes/class-cuenti-pay-gateway.php';
+		require_once CUENTI_PAY_DIR . 'includes/class-cuenti-pay-method-gateways.php';
 
 		add_filter(
 			'woocommerce_payment_gateways',
 			function ( $gateways ) {
 				$gateways[] = 'Cuenti_Pay_Gateway';
+				// 1.3.5: the methods a paid order can end with, never offered at checkout (Cuenti_Pay_Methods).
+				$gateways[] = 'Cuenti_Pay_Gateway_Yappy';
+				$gateways[] = 'Cuenti_Pay_Gateway_Card';
+				$gateways[] = 'Cuenti_Pay_Gateway_Clave';
 				return $gateways;
 			}
 		);

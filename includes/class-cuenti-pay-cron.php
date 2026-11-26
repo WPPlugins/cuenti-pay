@@ -65,7 +65,7 @@ final class Cuenti_Pay_Cron {
 					'limit'          => self::MAX,
 					'type'           => 'shop_order',
 					'status'         => $pass['status'],
-					'payment_method' => CUENTI_PAY_GATEWAY_ID,
+					'payment_method' => Cuenti_Pay_Methods::all_ids(), // 1.3.5: also the paid orders moved to an own method.
 					'date_modified'  => '>' . ( $now - Cuenti_Pay_Status::RECONCILE_WINDOW ),
 					'orderby'        => $pass['orderby'],
 					'order'          => $pass['order'],

@@ -33,6 +33,8 @@ final class Cuenti_Pay_Orders {
 	const META_DUPLICATE    = '_cuenti_pay_duplicate';    // One row per extra paid link already flagged.
 	const META_LATE         = '_cuenti_pay_late_paid';    // The link whose payment arrived after the order was cancelled.
 	const META_FOREIGN_NOTE = '_cuenti_pay_other_connection_note'; // The link already noted as "created by another connection".
+	const META_METHOD       = '_cuenti_pay_method';       // 1.3.4: code of the method that paid (YAPPY, CARD, CLAVE…), for the ERP.
+	const META_METHOD_LABEL = '_cuenti_pay_method_label'; // 1.3.4: its label (Yappy, Tarjeta, Clave…).
 	const THANKYOU_INTERVAL = 10;
 
 	/** Store refusals the merchant should see on the order (code only): limits, hourly cap, connection paused. */
@@ -44,7 +46,9 @@ final class Cuenti_Pay_Orders {
 	public static function init() {
 		add_action( 'woocommerce_order_status_cancelled', array( __CLASS__, 'on_order_cancelled' ), 10, 2 );
 		add_action( 'woocommerce_before_thankyou', array( __CLASS__, 'before_thankyou' ) );
-		add_action( 'woocommerce_thankyou_' . CUENTI_PAY_GATEWAY_ID, array( __CLASS__, 'thankyou_message' ) );
+		foreach ( Cuenti_Pay_Methods::all_ids() as $gateway_id ) { // 1.3.5: a paid order may carry an own method id.
+			add_action( 'woocommerce_thankyou_' . $gateway_id, array( __CLASS__, 'thankyou_message' ) );
+		}
 	}
 
 	/**
@@ -235,7 +239,7 @@ final class Cuenti_Pay_Orders {
 				array(
 					'limit'          => 1,
 					'type'           => 'shop_order',
-					'payment_method' => CUENTI_PAY_GATEWAY_ID,
+					'payment_method' => Cuenti_Pay_Methods::all_ids(), // 1.3.5: also the paid orders moved to an own method.
 					'meta_key'       => $key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
 					'meta_value'     => $link_id, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
 					'return'         => 'objects',
@@ -292,7 +296,7 @@ final class Cuenti_Pay_Orders {
 			return;
 		}
 		$order = $order instanceof WC_Order ? $order : wc_get_order( $order_id );
-		if ( ! $order instanceof WC_Order || CUENTI_PAY_GATEWAY_ID !== $order->get_payment_method() ) {
+		if ( ! $order instanceof WC_Order || ! Cuenti_Pay_Methods::is_cuenti_pay( $order->get_payment_method() ) ) {
 			return;
 		}
 		$link_id = (string) $order->get_meta( self::META_LINK_ID );
@@ -429,6 +433,7 @@ final class Cuenti_Pay_Orders {
 			if ( $order->has_status( 'on-hold' ) && (string) $order->get_meta( self::META_HOLD ) === $decision['reason'] ) {
 				return;
 			}
+			self::record_method( $order, $decision );
 			self::hold( $order, $decision['reason'], self::note_for( $decision['reason'], $transaction ) );
 			Cuenti_Pay_Logger::debug( sprintf( 'Order %d on_hold (%s) by %s', $order->get_id(), $decision['reason'], $source ) );
 			return;
@@ -436,8 +441,14 @@ final class Cuenti_Pay_Orders {
 
 		$order->delete_meta_data( self::META_HOLD );
 		$order->update_meta_data( self::META_PAID_LINK, $link_id );
-		/* translators: %s: Cuenti transaction id. */
-		$order->add_order_note( sprintf( __( 'Pago confirmado por Cuenti Pay (%s).', 'cuenti-pay' ), $transaction ) );
+		$label = self::record_method( $order, $decision );
+		if ( null !== $label ) {
+			/* translators: 1: payment method (Yappy, Tarjeta…), 2: Cuenti transaction id. */
+			$order->add_order_note( sprintf( __( 'Pago confirmado por Cuenti Pay con %1$s (%2$s).', 'cuenti-pay' ), $label, $transaction ) );
+		} else {
+			/* translators: %s: Cuenti transaction id. */
+			$order->add_order_note( sprintf( __( 'Pago confirmado por Cuenti Pay (%s).', 'cuenti-pay' ), $transaction ) );
+		}
 		$order->payment_complete( $transaction ); // Saves the order (meta included).
 		Cuenti_Pay_Logger::debug( sprintf( 'Order %d complete by %s (link %s)', $order->get_id(), $source, $link_id ) );
 
@@ -452,6 +463,33 @@ final class Cuenti_Pay_Orders {
 	}
 
 	/** On hold with the plugin's reason flag (the cron skips orders the plugin put on hold). */
+	/**
+	 * 1.3.4 (owner 2026-11-26): the method that paid becomes the order's payment method title («Cuenti Pay · Yappy») and two meta values
+	 * the ERP can read (`_cuenti_pay_method` = YAPPY / CARD / CLAVE…, `_cuenti_pay_method_label`). Nothing known = nothing changed.
+	 * The caller saves the order.
+	 *
+	 * @return string|null The label (or code) recorded.
+	 */
+	private static function record_method( WC_Order $order, array $decision ) {
+		$method = isset( $decision['method'] ) && is_array( $decision['method'] ) ? $decision['method'] : array();
+		$target = Cuenti_Pay_Methods::for_paid( $method );
+		if ( null === $target['title'] ) {
+			return null;
+		}
+		// 1.3.5: Yappy, Tarjeta and Clave move the order to their own payment method (the ERP maps each one to its bank).
+		if ( null !== $target['id'] ) {
+			$order->set_payment_method( $target['id'] );
+		}
+		$order->set_payment_method_title( $target['title'] );
+		if ( ! empty( $method['code'] ) ) {
+			$order->update_meta_data( self::META_METHOD, $method['code'] );
+		}
+		if ( ! empty( $method['label'] ) ) {
+			$order->update_meta_data( self::META_METHOD_LABEL, $method['label'] );
+		}
+		return ! empty( $method['label'] ) ? $method['label'] : $method['code'];
+	}
+
 	private static function hold( WC_Order $order, $reason, $note ) {
 		$order->update_meta_data( self::META_HOLD, $reason );
 		if ( $order->has_status( 'on-hold' ) ) {
@@ -494,7 +532,7 @@ final class Cuenti_Pay_Orders {
 	/** Thank-you page: one status read (at most every 10 s per order). Never pays from the return itself. */
 	public static function before_thankyou( $order_id ) {
 		$order = wc_get_order( $order_id );
-		if ( ! $order instanceof WC_Order || CUENTI_PAY_GATEWAY_ID !== $order->get_payment_method() || ! $order->has_status( 'pending' ) ) {
+		if ( ! $order instanceof WC_Order || ! Cuenti_Pay_Methods::is_cuenti_pay( $order->get_payment_method() ) || ! $order->has_status( 'pending' ) ) {
 			return;
 		}
 		$throttle = 'cuenti_pay_check_' . $order->get_id();

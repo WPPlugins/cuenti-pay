@@ -6,7 +6,7 @@ Tested up to: 7.1
 Requires PHP: 7.4
 WC requires at least: 8.0
 WC tested up to: 11.3
-Stable tag: 1.3.3
+Stable tag: 1.3.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -104,6 +104,12 @@ Payments are processed by the merchant's own gateway (Wompi or Yappy) under that
 
 == Changelog ==
 
+= 1.3.5 =
+* New payment methods «Cuenti Pay · Yappy», «Cuenti Pay · Tarjeta» and «Cuenti Pay · Clave», never shown at checkout: a paid order moves to the one that paid it, so accounting systems can map each method to its bank. The checkout keeps one «Cuenti Pay».
+
+= 1.3.4 =
+* The paid order now shows which method was used: its payment method reads «Cuenti Pay · Yappy», «Cuenti Pay · Tarjeta» or «Cuenti Pay · Clave», and the order keeps it in the meta `_cuenti_pay_method` (code) and `_cuenti_pay_method_label` (name) for accounting systems.
+
 = 1.3.3 =
 * Fix: on a new store, connecting with Cuenti now leaves Cuenti Pay enabled at checkout (before, it appeared only after pressing «Save changes» once). A merchant who turned it off keeps it off.
 
@@ -136,6 +142,12 @@ Payments are processed by the merchant's own gateway (Wompi or Yappy) under that
 * First version: one-button connection, payment link when the order is placed, signed webhook and a status check every 5 minutes.
 
 == Upgrade Notice ==
+
+= 1.3.5 =
+Paid orders use their own payment method (Yappy, card, Clave) for accounting systems.
+
+= 1.3.4 =
+Paid orders record the payment method used (Yappy, card, Clave…).
 
 = 1.3.3 =
 Cuenti Pay appears at checkout right after connecting a new store.

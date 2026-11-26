@@ -37,7 +37,7 @@ final class Cuenti_Pay_Status {
 	 * @param array  $link           Link answer.
 	 * @param string $order_amount   Order total as a decimal string.
 	 * @param string $order_currency Order currency.
-	 * @return array{action: string, reason: string, transaction_id: string|null}
+	 * @return array{action: string, reason: string, transaction_id: string|null, method: array{code: string|null, label: string|null}}
 	 */
 	public static function from_link( array $link, $order_amount, $order_currency ) {
 		$status = isset( $link['status'] ) && is_string( $link['status'] ) ? $link['status'] : '';
@@ -49,8 +49,9 @@ final class Cuenti_Pay_Status {
 			// A `paid` status without its `paid` block is half an answer: wait for the next read, never complete.
 			return self::decision( self::WAIT, 'active' === $status || 'paused' === $status ? 'pending' : 'unknown' );
 		}
+		$method = self::paid_method( $link );
 		if ( ! empty( $paid['test_mode'] ) ) {
-			return self::decision( self::ON_HOLD, 'test_mode' );
+			return self::decision( self::ON_HOLD, 'test_mode', null, $method );
 		}
 		$transaction = isset( $paid['transaction_id'] ) && is_string( $paid['transaction_id'] ) && '' !== $paid['transaction_id']
 			? $paid['transaction_id']
@@ -62,9 +63,9 @@ final class Cuenti_Pay_Status {
 			$order_currency
 		);
 		if ( null !== $mismatch ) {
-			return self::decision( self::ON_HOLD, $mismatch, $transaction );
+			return self::decision( self::ON_HOLD, $mismatch, $transaction, $method );
 		}
-		return self::decision( self::COMPLETE, 'paid', $transaction );
+		return self::decision( self::COMPLETE, 'paid', $transaction, $method );
 	}
 
 	/** Link id of a thin `payment.accepted` event (`data.link_id`), null for anything else. */
@@ -248,11 +249,37 @@ final class Cuenti_Pay_Status {
 		return null;
 	}
 
-	private static function decision( $action, $reason, $transaction_id = null ) {
+	/**
+	 * 1.3.4 (owner 2026-11-26): the method that paid the link (`paid.method`, `paid.method_label` of the link answer), for the order and
+	 * the ERP. A code outside `A-Z0-9_` (2..32) or a label that is not one short line is dropped: never invented, never stored raw.
+	 *
+	 * @param array $link Link answer.
+	 * @return array{code: string|null, label: string|null}
+	 */
+	public static function paid_method( array $link ) {
+		$paid  = isset( $link['paid'] ) && is_array( $link['paid'] ) ? $link['paid'] : array();
+		$code  = isset( $paid['method'] ) && is_string( $paid['method'] ) && preg_match( '/^[A-Z0-9_]{2,32}$/', $paid['method'] ) ? $paid['method'] : null;
+		$label = isset( $paid['method_label'] ) && is_string( $paid['method_label'] ) ? trim( $paid['method_label'] ) : '';
+		if ( '' === $label || preg_match( '/[\x00-\x1F<>]/', $label ) || ( function_exists( 'mb_strlen' ) ? mb_strlen( $label ) : strlen( $label ) ) > 40 ) {
+			$label = null;
+		}
+		return array( 'code' => $code, 'label' => $label );
+	}
+
+	/** «Cuenti Pay · Yappy» (the label, else the code); null when nothing is known, so the order keeps its title. */
+	public static function method_title( array $method ) {
+		$name = isset( $method['label'] ) && is_string( $method['label'] ) && '' !== $method['label']
+			? $method['label']
+			: ( isset( $method['code'] ) && is_string( $method['code'] ) && '' !== $method['code'] ? $method['code'] : null );
+		return null === $name ? null : 'Cuenti Pay · ' . $name;
+	}
+
+	private static function decision( $action, $reason, $transaction_id = null, $method = null ) {
 		return array(
 			'action'         => $action,
 			'reason'         => $reason,
 			'transaction_id' => $transaction_id,
+			'method'         => is_array( $method ) ? $method : array( 'code' => null, 'label' => null ),
 		);
 	}
 }
